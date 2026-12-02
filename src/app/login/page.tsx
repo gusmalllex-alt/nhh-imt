@@ -212,7 +212,7 @@ export default function LoginPage() {
           </div>
 
           <h1 className="text-3xl xl:text-4xl font-extrabold text-white leading-tight tracking-tight mb-3">
-            Web site {HOSPITAL_NAME} <br />
+            ระบบสำรวจความต้องการสารสนเทศ <br />
             <span className="text-emerald-400">IMT Service Hub</span>
           </h1>
           <p className="text-emerald-100/75 font-semibold text-sm uppercase tracking-widest">
@@ -258,7 +258,7 @@ export default function LoginPage() {
               ยินดีต้อนรับเจ้าหน้าที่
             </h2>
             <p className="text-slate-500 font-medium text-sm">
-              เข้าสู่ระบบ Web site {HOSPITAL_NAME} ({HOSPITAL_CODE})
+              เข้าสู่ระบบสำรวจความต้องการสารสนเทศ {HOSPITAL_NAME} ({HOSPITAL_CODE})
             </p>
           </div>
 

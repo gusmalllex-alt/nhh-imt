@@ -1,7 +1,7 @@
 /**
  * MOPH Health ID + Provider ID OAuth 2.0 Helper
  * Hospital: โรงพยาบาลหนองหาน [11018]
- * Service: Web site โรงพยาบาลหนองหาน
+ * Service: ระบบสำรวจความต้องการสารสนเทศ โรงพยาบาลหนองหาน
  *
  * SECURITY (OWASP A02/A05):
  * Only public OAuth client_id and authorize URLs live in the browser bundle.
