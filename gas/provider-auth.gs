@@ -1,18 +1,51 @@
 /**
- * Google Apps Script — Provider ID OAuth Handler for nhh-imt
+ * Standalone Google Apps Script — Provider ID OAuth Handler for nhh-imt
+ * (แยกโปรเจกต์ GAS ต่างหาก ไม่กระทบ GAS แจ้งเตือนตัวเดิม)
+ *
  * วิธีติดตั้ง:
- * 1. เปิดโปรเจกต์ Google Apps Script ของระบบแจ้งเตือน (GAS_URL)
- * 2. นำฟังก์ชันด้านล่างไปวางต่อท้ายไฟล์ Code.gs
- * 3. ใน doPost(e) เพิ่ม case "providerIdLogin": return jsonOut_(providerIdLogin(data));
- * 4. ไปที่ Project Settings -> Script Properties แล้วเพิ่ม 4 ค่า:
- *    - HEALTH_ID_PRD_CLIENT_ID = 0196a539-4617-78c8-8de0-b9d216c947e4
+ * 1. สร้างโปรเจกต์ใหม่ที่ https://script.google.com (New project)
+ * 2. ลบโค้ดเดิมออกทั้งหมด แล้ววางโค้ดนี้ลงใน Code.gs
+ * 3. ไปที่ Project Settings (รูปเฟือง) -> Script Properties แล้วเพิ่ม 4 ค่า:
+ *    - HEALTH_ID_PRD_CLIENT_ID  = 0196a539-4617-78c8-8de0-b9d216c947e4
  *    - HEALTH_ID_PRD_SECRET_KEY = <Secret Key ของ Health ID PRD>
- *    - PROVIDER_PRD_CLIENT_ID = f4fc7897-b327-4d07-be9f-e3add9483802
- *    - PROVIDER_PRD_SECRET_KEY = <Secret Key ของ Provider ID PRD>
- * 5. กด Deploy -> Manage deployments -> Edit -> New version -> Deploy
+ *    - PROVIDER_PRD_CLIENT_ID   = f4fc7897-b327-4d07-be9f-e3add9483802
+ *    - PROVIDER_PRD_SECRET_KEY  = <Secret Key ของ Provider ID PRD>
+ * 4. กด Deploy -> New deployment -> Type: Web app
+ *    - Execute as: Me
+ *    - Who has access: Anyone
+ * 5. นำ Web app URL ที่ได้ไปใส่ใน GitHub Secrets ชื่อ NEXT_PUBLIC_PROVIDER_GAS_URL
  */
 
 var ALLOWED_HCODE = "11018";
+
+function jsonOut_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return jsonOut_({
+    status: "ok",
+    service: "nhh-imt-provider-auth",
+    allowed_hcode: ALLOWED_HCODE
+  });
+}
+
+function doPost(e) {
+  try {
+    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : "{}";
+    var data = JSON.parse(raw);
+
+    if (data && data.action === "providerIdLogin") {
+      return jsonOut_(providerIdLogin(data));
+    }
+
+    return jsonOut_({ status: "error", message: "Unsupported action" });
+  } catch (err) {
+    return jsonOut_({ status: "error", message: "Invalid request: " + err.message });
+  }
+}
 
 function getProviderConfig_() {
   var props = PropertiesService.getScriptProperties();
