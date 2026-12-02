@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { getProviderSession } from "@/lib/providerAuth";
 
 /**
  * OWASP Top 10 Security Utilities for NHH IMT Portal
@@ -141,6 +142,17 @@ export function validateUploadFile(file: File): {
  * Uses getUser() instead of getSession() alone to validate JWT integrity (OWASP A01/A07).
  */
 export async function requireAdminUser() {
+  const providerSession = getProviderSession();
+  if (providerSession) {
+    return {
+      user: {
+        id: providerSession.provider_id,
+        email: `${providerSession.provider_id}@provider.id.th`,
+        name: providerSession.name_th,
+      },
+      error: null,
+    };
+  }
   if (!isSupabaseConfigured || !supabase) {
     return { user: null, error: "ระบบยังไม่ได้เชื่อมต่อฐานข้อมูล (Supabase)" };
   }

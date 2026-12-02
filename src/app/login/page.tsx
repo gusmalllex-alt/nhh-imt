@@ -3,6 +3,15 @@
 import { useState, useEffect } from "react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { isValidEmail, sanitizeText } from "@/lib/security";
+import {
+  buildProviderAuthorizeUrl,
+  exchangeCodeWithGas,
+  getProviderSession,
+  HOSPITAL_CODE,
+  HOSPITAL_NAME,
+  saveProviderSession,
+  verifyAndConsumeOAuthState,
+} from "@/lib/providerAuth";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -16,6 +25,8 @@ import {
   Home,
   Eye,
   EyeOff,
+  Building2,
+  BadgeCheck,
 } from "lucide-react";
 import logo from "../../../public/nhh.png";
 
@@ -27,21 +38,72 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [providerLoading, setProviderLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    const checkUser = async () => {
-      if (!isSupabaseConfigured || !supabase) return;
-      const { data } = await supabase.auth.getUser();
-      if (data?.user) {
+    const handleInitAndOAuthCallback = async () => {
+      if (getProviderSession()) {
         router.push("/admin");
+        return;
+      }
+
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const code = params.get("code");
+        const state = params.get("state");
+        const oauthError = params.get("error");
+
+        if (oauthError) {
+          window.history.replaceState({}, "", window.location.pathname);
+          setError("ยกเลิกการเข้าสู่ระบบผ่าน Provider ID");
+          return;
+        }
+
+        if (code) {
+          setProviderLoading(true);
+          setError(null);
+          const { valid, redirectUri } = verifyAndConsumeOAuthState(state);
+          window.history.replaceState({}, "", window.location.pathname);
+
+          if (!valid) {
+            setProviderLoading(false);
+            setError("การตรวจสอบความปลอดภัย (OAuth State) ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง");
+            return;
+          }
+
+          const result = await exchangeCodeWithGas(code, redirectUri);
+          if (result.success && result.profile) {
+            saveProviderSession(result.profile);
+            router.push("/admin");
+            return;
+          }
+
+          setProviderLoading(false);
+          setError(result.message || "ไม่สามารถเข้าสู่ระบบด้วย Provider ID ได้");
+          return;
+        }
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        const { data } = await supabase.auth.getUser();
+        if (data?.user) {
+          router.push("/admin");
+        }
       }
     };
-    checkUser();
+
+    handleInitAndOAuthCallback();
   }, [router]);
+
+  const handleProviderLogin = () => {
+    setError(null);
+    setProviderLoading(true);
+    window.location.assign(buildProviderAuthorizeUrl());
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,7 +142,6 @@ export default function LoginPage() {
           setFailedAttempts(0);
           setError("พยายามเข้าสู่ระบบผิดพลาดเกินกำหนด กรุณารอ 60 วินาที");
         } else {
-          // OWASP A07: Generic error message prevents account enumeration
           setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง");
         }
         return;
@@ -145,7 +206,7 @@ export default function LoginPage() {
             <span className="text-emerald-400">IMT Service Hub</span>
           </h1>
           <p className="text-emerald-100/75 font-semibold text-sm uppercase tracking-widest">
-            Digital Health Strategy Unit
+            Digital Health Strategy Unit · รหัสหน่วยบริการ {HOSPITAL_CODE}
           </p>
           <div className="w-20 h-1 bg-emerald-400 rounded-full mt-8" />
         </div>
@@ -153,59 +214,108 @@ export default function LoginPage() {
         <div className="relative z-10">
           <div className="inline-flex items-center gap-3 px-6 py-3 rounded-2xl bg-black/25 border border-white/10 text-emerald-50 font-bold text-xs">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            โรงพยาบาลหนองหาน · สังกัดสำนักงานสาธารณสุขจังหวัดอุดรธานี
+            {HOSPITAL_NAME} [{HOSPITAL_CODE}] · สังกัดสำนักงานสาธารณสุขจังหวัดอุดรธานี
           </div>
         </div>
       </div>
 
       {/* Right Panel - Form */}
-      <div className="w-full lg:w-7/12 xl:w-1/2 flex items-center justify-center p-4 sm:p-8 lg:p-12 bg-slate-50 bg-dot-slate">
-        <div className="w-full max-w-md space-y-6">
+      <div className="w-full lg:w-7/12 xl:w-1/2 flex items-center justify-center p-4 sm:p-8 lg:p-10 bg-slate-50 bg-dot-slate">
+        <div className="w-full max-w-md space-y-5">
           {/* Mobile Header */}
-          <div className="lg:hidden text-center space-y-3">
-            <div className="w-20 h-20 bg-white rounded-3xl mx-auto flex items-center justify-center p-3 shadow-lg border border-slate-100">
+          <div className="lg:hidden text-center space-y-2.5">
+            <div className="w-18 h-18 bg-white rounded-2xl mx-auto flex items-center justify-center p-3 shadow-lg border border-slate-100">
               <Image
                 src={logo}
                 alt="Nonghan Hospital Logo"
-                width={56}
-                height={56}
+                width={52}
+                height={52}
                 className="object-contain"
               />
             </div>
             <div>
-              <h1 className="text-2xl font-extrabold text-slate-900">IMT Staff Login</h1>
+              <h1 className="text-xl font-extrabold text-slate-900">
+                เข้าสู่ระบบ {HOSPITAL_NAME}
+              </h1>
               <p className="text-xs font-medium text-slate-500 mt-0.5">
-                ระบบสำรวจความต้องการสารสนเทศ · โรงพยาบาลหนองหาน
+                รหัสหน่วยบริการ {HOSPITAL_CODE} · ระบบสำรวจความต้องการสารสนเทศ
               </p>
             </div>
           </div>
 
           <div className="hidden lg:block">
-            <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-2">
+            <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-1.5">
               ยินดีต้อนรับเจ้าหน้าที่
             </h2>
             <p className="text-slate-500 font-medium text-sm">
-              เข้าสู่ระบบสำรวจความต้องการสารสนเทศ โรงพยาบาลหนองหาน
+              เข้าสู่ระบบสำรวจความต้องการสารสนเทศ {HOSPITAL_NAME} ({HOSPITAL_CODE})
             </p>
           </div>
 
-          {/* Form Card */}
-          <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/70 border border-slate-100 p-6 sm:p-8">
-            <form onSubmit={handleLogin} className="space-y-5">
-              {!isSupabaseConfigured && (
-                <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3">
-                  <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-bold text-amber-900">Database Not Configured</p>
-                    <p className="text-xs text-amber-700 mt-0.5">กรุณาตรวจสอบ Environment Config</p>
-                  </div>
-                </div>
-              )}
+          {/* Main Card */}
+          <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/70 border border-slate-100 p-5 sm:p-7 space-y-6">
+            {error && (
+              <div className="bg-rose-50 border border-rose-200 p-3.5 rounded-2xl flex items-start gap-3 animate-shake">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <p className="text-xs sm:text-sm font-bold text-rose-900 leading-snug">{error}</p>
+              </div>
+            )}
 
-              {error && (
-                <div className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex items-center gap-3 animate-shake">
-                  <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
-                  <p className="text-xs sm:text-sm font-bold text-rose-900">{error}</p>
+            {/* Provider ID Section */}
+            <div className="bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white border border-emerald-200/80 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <BadgeCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 leading-tight">
+                    เข้าสู่ระบบด้วย Provider ID
+                  </h3>
+                  <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mt-0.5">
+                    <Building2 className="w-3 h-3" /> {HOSPITAL_NAME} [{HOSPITAL_CODE}]
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={providerLoading}
+                onClick={handleProviderLogin}
+                className="w-full py-3.5 px-4 bg-gradient-to-r from-[#003820] via-[#004d30] to-emerald-600 hover:opacity-95 text-white rounded-xl font-extrabold text-sm shadow-lg shadow-emerald-900/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 disabled:opacity-60"
+              >
+                {providerLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>กำลังยืนยันตัวตน Provider ID...</span>
+                  </>
+                ) : (
+                  <>
+                    <BadgeCheck className="w-5 h-5 text-emerald-300" />
+                    <span>Login with Provider ID</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Divider */}
+            <div className="relative flex items-center justify-center">
+              <div className="border-t border-slate-200 w-full" />
+              <span className="bg-white px-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                หรือบัญชีเจ้าหน้าที่
+              </span>
+              <div className="border-t border-slate-200 w-full" />
+            </div>
+
+            {/* Standard Staff Email & Password Form */}
+            <form onSubmit={handleLogin} className="space-y-4">
+              {!isSupabaseConfigured && (
+                <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-bold text-amber-900">Database Not Configured</p>
+                    <p className="text-[11px] text-amber-700">กรุณาตรวจสอบ Environment Config</p>
+                  </div>
                 </div>
               )}
 
@@ -257,8 +367,8 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full bg-gradient-to-r from-[#003820] via-[#004d30] to-emerald-700 hover:opacity-95 text-white py-3.5 rounded-xl font-extrabold text-sm shadow-lg shadow-emerald-900/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                disabled={loading || providerLoading}
+                className="w-full bg-slate-900 hover:bg-slate-800 text-white py-3.5 rounded-xl font-extrabold text-sm shadow-md active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {loading ? (
                   <>
@@ -268,14 +378,13 @@ export default function LoginPage() {
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" />
-                    <span>เข้าสู่ระบบเจ้าหน้าที่</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>เข้าสู่ระบบด้วยอีเมล</span>
                   </>
                 )}
               </button>
             </form>
 
-            <div className="mt-6 pt-5 border-t border-slate-100 text-center space-y-2">
+            <div className="pt-4 border-t border-slate-100 text-center space-y-2">
               <Link
                 href="/"
                 className="lg:hidden inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline"
@@ -283,7 +392,7 @@ export default function LoginPage() {
                 <Home className="w-3.5 h-3.5" /> กลับหน้าแบบสำรวจ
               </Link>
               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Admin Authorization Only · NHH IMT 2026
+                {HOSPITAL_NAME} [{HOSPITAL_CODE}] · NHH IMT 2026
               </p>
             </div>
           </div>
