@@ -10,8 +10,6 @@ import {
   getProviderSession,
   HOSPITAL_CODE,
   HOSPITAL_NAME,
-  PROVIDER_OAUTH_CONFIG,
-  ProviderEnv,
   saveProviderSession,
   verifyAndConsumeOAuthState,
 } from "@/lib/providerAuth";
@@ -42,7 +40,6 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [providerLoading, setProviderLoading] = useState(false);
-  const [providerEnv, setProviderEnv] = useState<ProviderEnv>("prd");
   const [error, setError] = useState<string | null>(null);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
@@ -65,7 +62,7 @@ export default function LoginPage() {
 
         if (oauthError) {
           window.history.replaceState({}, "", window.location.pathname);
-          setError("ยกเลิกการเข้าสู่ระบบผ่าน Health ID / Provider ID");
+          setError("ยกเลิกการเข้าสู่ระบบผ่าน Provider ID");
           return;
         }
 
@@ -114,7 +111,7 @@ export default function LoginPage() {
   const handleProviderLogin = () => {
     setError(null);
     setProviderLoading(true);
-    const url = buildProviderAuthorizeUrl(providerEnv);
+    const url = buildProviderAuthorizeUrl("prd");
     window.location.href = url;
   };
 
@@ -292,25 +289,6 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              {/* Environment Selector (PRD / UAT) */}
-              <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-xl border border-emerald-100">
-                {(["prd", "uat"] as ProviderEnv[]).map((envKey) => (
-                  <button
-                    key={envKey}
-                    type="button"
-                    disabled={providerLoading}
-                    onClick={() => setProviderEnv(envKey)}
-                    className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition-all ${
-                      providerEnv === envKey
-                        ? "bg-emerald-600 text-white shadow-sm"
-                        : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    {PROVIDER_OAUTH_CONFIG[envKey].label}
-                  </button>
-                ))}
-              </div>
-
               <button
                 type="button"
                 disabled={providerLoading}
@@ -325,7 +303,7 @@ export default function LoginPage() {
                 ) : (
                   <>
                     <BadgeCheck className="w-5 h-5 text-emerald-300" />
-                    <span>Login with Provider ID (Health ID)</span>
+                    <span>Login with Provider ID</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
