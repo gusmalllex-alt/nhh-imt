@@ -156,7 +156,15 @@ export async function exchangeCodeWithBackend(
       };
     }
 
-    return { success: true, profile: data.profile as ProviderUserSession };
+    const profile = data.profile as ProviderUserSession;
+    if (String(profile.hcode || "").trim() !== HOSPITAL_CODE) {
+      return {
+        success: false,
+        message: `อนุญาตเฉพาะบุคลากรสังกัดโรงพยาบาลหนองหาน (${HOSPITAL_CODE}) เท่านั้น`,
+      };
+    }
+
+    return { success: true, profile };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "เชื่อมต่อเซิร์ฟเวอร์ยืนยันตัวตนไม่สำเร็จ";
     return { success: false, message: msg };
@@ -167,6 +175,7 @@ export async function exchangeCodeWithBackend(
 
 export function saveProviderSession(profile: ProviderUserSession): void {
   if (typeof window === "undefined") return;
+  if (String(profile.hcode || "").trim() !== HOSPITAL_CODE) return;
   sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(profile));
 }
 
@@ -176,7 +185,11 @@ export function getProviderSession(): ProviderUserSession | null {
     const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ProviderUserSession;
-    if (!parsed?.provider_id || Date.now() > parsed.expires_at) {
+    if (
+      !parsed?.provider_id ||
+      String(parsed.hcode || "").trim() !== HOSPITAL_CODE ||
+      Date.now() > parsed.expires_at
+    ) {
       sessionStorage.removeItem(SESSION_STORAGE_KEY);
       return null;
     }

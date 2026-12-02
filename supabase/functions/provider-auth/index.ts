@@ -113,10 +113,12 @@ serve(async (req) => {
       );
     }
 
-    const orgs: Array<{ hcode?: string; hname_th?: string }> = Array.isArray(p.organization)
+    const orgs: Array<{ hcode?: string | number; hname_th?: string }> = Array.isArray(p.organization)
       ? p.organization
       : [];
-    const matchedOrg = orgs.find((o) => o.hcode === ALLOWED_HOSPITAL_CODE);
+    const matchedOrg = orgs.find(
+      (o) => String(o.hcode ?? "").trim() === ALLOWED_HOSPITAL_CODE
+    );
 
     if (!matchedOrg) {
       return new Response(
