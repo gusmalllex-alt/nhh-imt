@@ -13,6 +13,8 @@ export const HOSPITAL_NAME = "โรงพยาบาลหนองหาน";
 
 const HEALTH_ID_PRD_URL = "https://moph.id.th";
 const HEALTH_ID_PRD_CLIENT_ID = "0196a539-4617-78c8-8de0-b9d216c947e4";
+const DEFAULT_PROVIDER_GAS_URL =
+  "https://script.google.com/macros/s/AKfycbw8JibAYcSPuwu_92DzpXNb7xq0TUt0TOJNwYua9IcwllFVD_E_mn0Jl2viL7LMSMbB/exec";
 
 const STATE_STORAGE_KEY = "nhh_provider_oauth_state";
 const REDIRECT_STORAGE_KEY = "nhh_provider_oauth_redirect";
@@ -85,13 +87,7 @@ export async function exchangeCodeWithGas(
   profile?: ProviderUserSession;
   message?: string;
 }> {
-  const gasUrl = process.env.NEXT_PUBLIC_PROVIDER_GAS_URL;
-  if (!gasUrl) {
-    return {
-      success: false,
-      message: "ยังไม่ได้ตั้งค่า NEXT_PUBLIC_PROVIDER_GAS_URL สำหรับเชื่อมต่อ GAS Provider ID",
-    };
-  }
+  const gasUrl = process.env.NEXT_PUBLIC_PROVIDER_GAS_URL || DEFAULT_PROVIDER_GAS_URL;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
 
