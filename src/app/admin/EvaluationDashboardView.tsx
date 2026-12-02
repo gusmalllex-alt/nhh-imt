@@ -165,8 +165,8 @@ export default function EvaluationDashboardView({ requests = [] }: EvaluationDas
     <div className="space-y-8 animate-in fade-in duration-500">
       
       {/* Top Banner with Key Highlights */}
-      <div className="relative bg-gradient-to-br from-[#003820] via-[#064e3b] to-[#0f172a] rounded-[2.5rem] p-8 md:p-10 text-white shadow-2xl overflow-hidden border border-white/10">
-        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10 pointer-events-none" />
+      <div className="relative bg-gradient-to-br from-[#003820] via-[#064e3b] to-[#0f172a] rounded-3xl p-5 sm:p-8 md:p-10 text-white shadow-xl overflow-hidden border border-white/10">
+        <div className="absolute inset-0 bg-grid-pattern pointer-events-none" />
         <div className="absolute -top-24 -right-24 w-96 h-96 bg-amber-400/20 rounded-full blur-[100px] pointer-events-none" />
         
         <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-8">

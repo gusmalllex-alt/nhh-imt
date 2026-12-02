@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { isValidEmail, requireAdminUser, sanitizeText } from "@/lib/security";
 import { 
   Users, Search, Plus, 
   Loader2, UserPlus, X, Pencil, Trash2, Settings, MoreVertical as Dots,
@@ -64,6 +65,28 @@ export default function UserManagement() {
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
+    const { user: adminUser, error: authErr } = await requireAdminUser();
+    if (!adminUser) {
+      alert(authErr || "ไม่มีสิทธิ์เข้าถึง");
+      return;
+    }
+
+    const cleanName = sanitizeText(newStaff.full_name, 150);
+    const cleanEmail = sanitizeText(newStaff.email, 254);
+    if (!cleanName || !isValidEmail(cleanEmail)) {
+      alert("กรุณากรอกชื่อและอีเมลให้ถูกต้อง");
+      return;
+    }
+    if (
+      newStaff.password.length < 8 ||
+      !/[A-Z]/.test(newStaff.password) ||
+      !/[a-z]/.test(newStaff.password) ||
+      !/[0-9]/.test(newStaff.password)
+    ) {
+      alert("รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร ประกอบด้วยตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข");
+      return;
+    }
+
     setSubmitting(true);
     
     try {
@@ -75,11 +98,11 @@ export default function UserManagement() {
       );
 
       const { data: authData, error: authError } = await tempClient.auth.signUp({
-        email: newStaff.email,
+        email: cleanEmail,
         password: newStaff.password,
         options: {
           data: {
-            full_name: newStaff.full_name,
+            full_name: cleanName,
             role: newStaff.role
           }
         }
@@ -104,6 +127,11 @@ export default function UserManagement() {
   };
 
   const handleDeleteUser = async (user: any) => {
+    const { user: adminUser, error: authErr } = await requireAdminUser();
+    if (!adminUser) {
+      alert(authErr || "ไม่มีสิทธิ์เข้าถึง");
+      return;
+    }
     if (!confirm(`ยืนยันการลบบัญชีของ ${user.full_name}?`)) return;
     
     try {
@@ -137,6 +165,11 @@ export default function UserManagement() {
 
   const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    const { user: adminUser, error: authErr } = await requireAdminUser();
+    if (!adminUser) {
+      alert(authErr || "ไม่มีสิทธิ์เข้าถึง");
+      return;
+    }
     setSubmitting(true);
     
     try {

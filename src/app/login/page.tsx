@@ -1,253 +1,434 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { isValidEmail, sanitizeText } from "@/lib/security";
+import {
+  buildProviderAuthorizeUrl,
+  exchangeCodeWithBackend,
+  getProviderRedirectUri,
+  getProviderSession,
+  HOSPITAL_CODE,
+  HOSPITAL_NAME,
+  PROVIDER_OAUTH_CONFIG,
+  ProviderEnv,
+  saveProviderSession,
+  verifyAndConsumeOAuthState,
+} from "@/lib/providerAuth";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { 
-  Lock, Mail, ArrowRight, ShieldCheck, 
-  AlertCircle, Loader2, Home, User 
+import {
+  Lock,
+  Mail,
+  ArrowRight,
+  ShieldCheck,
+  AlertCircle,
+  Loader2,
+  Home,
+  Eye,
+  EyeOff,
+  Building2,
+  BadgeCheck,
 } from "lucide-react";
 import logo from "../../../public/nhh.png";
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 60_000;
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [providerLoading, setProviderLoading] = useState(false);
+  const [providerEnv, setProviderEnv] = useState<ProviderEnv>("prd");
   const [error, setError] = useState<string | null>(null);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    // Check if user is already logged in
-    const checkUser = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
+    const handleInitAndOAuthCallback = async () => {
+      // 1. Check existing Provider ID session
+      if (getProviderSession()) {
         router.push("/admin");
+        return;
+      }
+
+      // 2. Handle MOPH Health ID / Provider ID OAuth callback (?code=...&state=...)
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const code = params.get("code");
+        const state = params.get("state");
+        const oauthError = params.get("error");
+
+        if (oauthError) {
+          window.history.replaceState({}, "", window.location.pathname);
+          setError("ยกเลิกการเข้าสู่ระบบผ่าน Health ID / Provider ID");
+          return;
+        }
+
+        if (code) {
+          setProviderLoading(true);
+          setError(null);
+          const { valid, env } = verifyAndConsumeOAuthState(state);
+          const redirectUri = getProviderRedirectUri();
+          // Clean authorization code from URL bar & browser history
+          window.history.replaceState({}, "", window.location.pathname);
+
+          if (!valid) {
+            setProviderLoading(false);
+            setError("การตรวจสอบความปลอดภัย (OAuth State) ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง");
+            return;
+          }
+
+          const result = await exchangeCodeWithBackend(code, env, redirectUri);
+          if (result.success && result.profile) {
+            saveProviderSession(result.profile);
+            router.push("/admin");
+            return;
+          }
+
+          setProviderLoading(false);
+          setError(
+            result.message ||
+              "ไม่สามารถเข้าสู่ระบบด้วย Provider ID ได้ กรุณาตรวจสอบการตั้งค่า Edge Function"
+          );
+          return;
+        }
+      }
+
+      // 3. Check existing Supabase Auth session
+      if (isSupabaseConfigured && supabase) {
+        const { data } = await supabase.auth.getUser();
+        if (data?.user) {
+          router.push("/admin");
+        }
       }
     };
-    checkUser();
+
+    handleInitAndOAuthCallback();
   }, [router]);
+
+  const handleProviderLogin = () => {
+    setError(null);
+    setProviderLoading(true);
+    const url = buildProviderAuthorizeUrl(providerEnv);
+    window.location.href = url;
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
 
+    if (lockedUntil && Date.now() < lockedUntil) {
+      const secs = Math.ceil((lockedUntil - Date.now()) / 1000);
+      setError(`พยายามเข้าสู่ระบบผิดพลาดหลายครั้ง กรุณารอ ${secs} วินาที`);
+      return;
+    }
+
+    const cleanEmail = sanitizeText(email, 254);
+    if (!isValidEmail(cleanEmail) || !password) {
+      setError("กรุณากรอกอีเมลและรหัสผ่านให้ถูกต้อง");
+      return;
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      setError("ระบบยังไม่ได้ตั้งค่าเชื่อมต่อฐานข้อมูล");
+      return;
+    }
+
+    setLoading(true);
+
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
         password,
       });
 
-      if (error) throw error;
-      
-      // Log login event to history table
-      const { data: { user } } = await supabase.auth.getUser();
+      if (signInErr) {
+        const nextAttempts = failedAttempts + 1;
+        setFailedAttempts(nextAttempts);
+        if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+          setLockedUntil(Date.now() + LOCKOUT_MS);
+          setFailedAttempts(0);
+          setError("พยายามเข้าสู่ระบบผิดพลาดเกินกำหนด กรุณารอ 60 วินาที");
+        } else {
+          setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง");
+        }
+        return;
+      }
+
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (user) {
-        await supabase.from('login_history').insert({
-          user_id: user.id,
-          email: user.email,
-          login_at: new Date().toISOString()
-        });
+        try {
+          await supabase.from("login_history").insert({
+            user_id: user.id,
+            email: user.email,
+            login_at: new Date().toISOString(),
+          });
+        } catch {
+          // Do not block login if audit table fails
+        }
       }
 
       router.push("/admin");
-    } catch (err: any) {
-      setError(err.message || "อีเมลหรือรหัสผ่านไม่ถูกต้อง");
+    } catch {
+      setError("ไม่สามารถเข้าสู่ระบบได้ กรุณาลองใหม่อีกครั้ง");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex selection:bg-emerald-200 relative bg-slate-50">
-      
-      {/* Left Panel - Branding (Hidden on Mobile) */}
-      <div className="hidden lg:flex lg:w-5/12 xl:w-1/2 relative flex-col items-center justify-between overflow-hidden py-16 px-12 text-center shadow-2xl z-20">
-         
-         {/* Beautiful Medical Background */}
-         <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?q=80&w=2653&auto=format&fit=crop')] bg-cover bg-center opacity-30 mix-blend-overlay scale-105 animate-slow-zoom" />
-         <div className="absolute inset-0 bg-gradient-to-br from-[#003820] via-[#004d30] to-[#0f172a]" />
-         
-         {/* Decorative grid & blobs */}
-         <div className="absolute inset-0 opacity-[0.05] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] pointer-events-none" />
-         <div className="absolute top-[-20%] left-[-20%] w-full h-full bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none animate-pulse" />
-         
-         {/* Top Left Back Link */}
-         <div className="absolute top-10 left-10 z-10">
-            <Link href="/" className="inline-flex items-center gap-3 text-emerald-100/70 hover:text-white font-black transition-all group active:scale-95">
-              <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center group-hover:bg-white/20 transition-all backdrop-blur-xl shadow-2xl">
-                <Home className="w-5 h-5" />
-              </div>
-              <span className="text-xs tracking-[0.3em] uppercase hidden xl:block">กลับหน้าหลัก</span>
-            </Link>
-         </div>
-         
-         {/* Center Content (Logo + Title) */}
-         <div className="relative z-10 flex flex-col items-center justify-center flex-1 w-full max-w-2xl mx-auto">
-            
-            <div className="mb-12 animate-float">
-              <div className="relative group">
-                <div className="absolute inset-0 bg-emerald-400/20 blur-3xl rounded-full scale-75 group-hover:scale-110 transition-transform duration-700" />
-                <div className="relative w-36 h-36 bg-white/10 backdrop-blur-md rounded-[2.5rem] flex items-center justify-center p-6 border border-white/20 shadow-2xl">
-                  <Image 
-                    src={logo} 
-                    alt="Nonghan Hospital Logo" 
-                    width={112} 
-                    height={112} 
-                    className="object-contain drop-shadow-2xl" 
-                    priority
-                  />
-                </div>
-              </div>
-            </div>
-            
-            <div className="space-y-4">
-              <h1 className="text-3xl xl:text-4xl font-black text-white leading-tight tracking-tighter drop-shadow-2xl">
-                ระบบบริหารจัดการข้อมูล <br /> <span className="text-emerald-400">IMT Nonghan Hub</span>
-              </h1>
-              <p className="text-emerald-100/60 font-bold text-sm xl:text-base tracking-widest uppercase">
-                Digital Health Strategy Unit
-              </p>
-            </div>
-            
-            <div className="w-24 h-1.5 bg-gradient-to-r from-emerald-400 to-teal-400 rounded-full mt-10 shadow-[0_0_20px_#10b981]" />
-            
-         </div>
-         
-         {/* Bottom Center Area (Badge) */}
-         <div className="relative z-10 w-full flex justify-center pb-4">
-              <div className="inline-flex items-center justify-center gap-4 px-8 py-4 rounded-3xl bg-black/20 border border-white/10 text-emerald-50 font-black text-xs xl:text-sm leading-relaxed backdrop-blur-2xl shadow-2xl">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#10b981] animate-pulse" />
-                โรงพยาบาลหนองหาน · สังกัดสำนักงานสาธารณสุขจังหวัดอุดรธานี
-              </div>
-         </div>
-         
-      </div>
+    <div className="min-h-screen flex bg-slate-50 selection:bg-emerald-200">
+      {/* Left Panel - Branding (Desktop) */}
+      <div className="hidden lg:flex lg:w-5/12 xl:w-1/2 relative flex-col items-center justify-between overflow-hidden py-14 px-10 text-center bg-gradient-to-br from-[#003820] via-[#004d30] to-[#0f172a]">
+        <div className="absolute inset-0 bg-grid-pattern pointer-events-none" />
+        <div className="absolute -top-24 -left-24 w-96 h-96 bg-emerald-500/15 rounded-full blur-[100px] pointer-events-none" />
 
-      {/* Right Panel - Form Container */}
-      <div className="w-full lg:w-7/12 xl:w-1/2 relative flex items-center justify-center p-6 sm:p-12 overflow-hidden bg-white">
-        
-        {/* Decorative background blobs */}
-        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-emerald-50 rounded-full blur-[120px] pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-sky-50 rounded-full blur-[120px] pointer-events-none" />
-        
-        <div className="w-full max-w-md relative z-10 animate-in fade-in slide-in-from-bottom-8 duration-1000 mx-auto">
-          
-          {/* Mobile Back & Logo */}
-          <div className="lg:hidden mb-12 text-center">
-             <div className="w-24 h-24 bg-white/80 backdrop-blur-xl rounded-[2rem] mx-auto flex items-center justify-center p-4 shadow-2xl shadow-emerald-900/10 mb-6 border border-emerald-50">
-                <Image src={logo} alt="Nonghan Hospital Logo" width={64} height={64} className="object-contain" />
-             </div>
-             <h2 className="text-2xl font-black text-slate-900 tracking-tight">IMT Login</h2>
+        <div className="w-full flex justify-start relative z-10">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-emerald-100 hover:text-white font-bold text-xs transition-all"
+          >
+            <Home className="w-4 h-4" />
+            <span>กลับหน้าหลัก</span>
+          </Link>
+        </div>
+
+        <div className="relative z-10 flex flex-col items-center max-w-lg mx-auto">
+          <div className="mb-8 animate-float">
+            <div className="w-32 h-32 bg-white/10 backdrop-blur-md rounded-3xl flex items-center justify-center p-5 border border-white/20 shadow-2xl">
+              <Image
+                src={logo}
+                alt="Nonghan Hospital Logo"
+                width={96}
+                height={96}
+                className="object-contain drop-shadow-xl"
+                priority
+              />
+            </div>
           </div>
 
-          <div className="mb-12 text-center lg:text-left">
-            <h2 className="text-4xl font-black text-slate-900 tracking-tighter mb-4">ยินดีต้อนรับ 👋</h2>
-            <p className="text-slate-500 font-bold text-sm lg:text-base leading-relaxed">
-              กรุณาเข้าสู่ระบบด้วยบัญชีเจ้าหน้าที่ <br className="hidden lg:block" />
-              เพื่อจัดการคำขอและข้อมูลสารสนเทศ
+          <h1 className="text-3xl xl:text-4xl font-extrabold text-white leading-tight tracking-tight mb-3">
+            Web site {HOSPITAL_NAME} <br />
+            <span className="text-emerald-400">IMT Service Hub</span>
+          </h1>
+          <p className="text-emerald-100/75 font-semibold text-sm uppercase tracking-widest">
+            Digital Health Strategy Unit · รหัสหน่วยบริการ {HOSPITAL_CODE}
+          </p>
+          <div className="w-20 h-1 bg-emerald-400 rounded-full mt-8" />
+        </div>
+
+        <div className="relative z-10">
+          <div className="inline-flex items-center gap-3 px-6 py-3 rounded-2xl bg-black/25 border border-white/10 text-emerald-50 font-bold text-xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            {HOSPITAL_NAME} [{HOSPITAL_CODE}] · สังกัดสำนักงานสาธารณสุขจังหวัดอุดรธานี
+          </div>
+        </div>
+      </div>
+
+      {/* Right Panel - Form */}
+      <div className="w-full lg:w-7/12 xl:w-1/2 flex items-center justify-center p-4 sm:p-8 lg:p-10 bg-slate-50 bg-dot-slate">
+        <div className="w-full max-w-md space-y-5">
+          {/* Mobile Header */}
+          <div className="lg:hidden text-center space-y-2.5">
+            <div className="w-18 h-18 bg-white rounded-2xl mx-auto flex items-center justify-center p-3 shadow-lg border border-slate-100">
+              <Image
+                src={logo}
+                alt="Nonghan Hospital Logo"
+                width={52}
+                height={52}
+                className="object-contain"
+              />
+            </div>
+            <div>
+              <h1 className="text-xl font-extrabold text-slate-900">
+                เข้าสู่ระบบ {HOSPITAL_NAME}
+              </h1>
+              <p className="text-xs font-medium text-slate-500 mt-0.5">
+                รหัสหน่วยบริการ {HOSPITAL_CODE} · กลุ่มงานสุขภาพดิจิทัล
+              </p>
+            </div>
+          </div>
+
+          <div className="hidden lg:block">
+            <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-1.5">
+              ยินดีต้อนรับเจ้าหน้าที่
+            </h2>
+            <p className="text-slate-500 font-medium text-sm">
+              เข้าสู่ระบบ Web site {HOSPITAL_NAME} ({HOSPITAL_CODE})
             </p>
           </div>
 
-          {/* Form Card */}
-          <div className="bg-white/40 backdrop-blur-3xl rounded-[3rem] shadow-2xl shadow-slate-200/50 border border-white p-10 w-full relative group transition-all duration-500 hover:shadow-emerald-900/5">
-            <div className="absolute -top-4 -right-4 w-20 h-20 bg-emerald-500/5 rounded-full blur-2xl group-hover:bg-emerald-500/10 transition-colors" />
-            
-            <form onSubmit={handleLogin} className="space-y-8 relative z-10">
-              
-              {!supabase && (
-                <div className="bg-amber-50 border border-amber-100 p-5 rounded-2xl flex items-start gap-4">
-                   <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center shrink-0">
-                      <AlertCircle className="w-5 h-5 text-amber-600" />
-                   </div>
-                   <div>
-                      <p className="text-sm font-black text-amber-900 leading-tight">Database Not Found</p>
-                      <p className="text-[10px] font-bold text-amber-600 uppercase tracking-widest mt-1">Check Environment Config</p>
-                   </div>
-                </div>
-              )}
+          {/* Main Card */}
+          <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/70 border border-slate-100 p-5 sm:p-7 space-y-6">
+            {error && (
+              <div className="bg-rose-50 border border-rose-200 p-3.5 rounded-2xl flex items-start gap-3 animate-shake">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <p className="text-xs sm:text-sm font-bold text-rose-900 leading-snug">{error}</p>
+              </div>
+            )}
 
-              {error && (
-                <div className="bg-rose-50 border border-rose-100 p-5 rounded-2xl flex items-center gap-4 animate-shake">
-                   <div className="w-10 h-10 bg-rose-100 rounded-xl flex items-center justify-center shrink-0">
-                      <AlertCircle className="w-5 h-5 text-rose-600" />
-                   </div>
-                   <p className="text-sm font-black text-rose-900 leading-tight">{error}</p>
-                </div>
-              )}
-
-              <div className="space-y-6">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 ml-4">
-                    อีเมลบุคลากร (Staff Email)
-                  </label>
-                  <div className="relative group">
-                    <Mail className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-300 group-focus-within:text-emerald-500 transition-colors" />
-                    <input 
-                      type="email" 
-                      required 
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full bg-slate-50/50 border-2 border-slate-100/50 rounded-2xl pl-14 pr-6 py-4 outline-none font-black text-slate-800 text-sm focus:bg-white focus:border-emerald-500/30 focus:ring-8 focus:ring-emerald-500/5 transition-all placeholder:text-slate-300 placeholder:font-bold"
-                      placeholder="name@nonghan.com"
-                    />
+            {/* Provider ID Section */}
+            <div className="bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white border border-emerald-200/80 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                    <BadgeCheck className="w-5 h-5" />
                   </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 ml-4">
-                    รหัสผ่าน (Secure Password)
-                  </label>
-                  <div className="relative group">
-                    <Lock className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-300 group-focus-within:text-emerald-500 transition-colors" />
-                    <input 
-                      type="password" 
-                      required 
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full bg-slate-50/50 border-2 border-slate-100/50 rounded-2xl pl-14 pr-6 py-4 outline-none font-black text-slate-800 text-sm focus:bg-white focus:border-emerald-500/30 focus:ring-8 focus:ring-emerald-500/5 transition-all tracking-widest placeholder:text-slate-300 placeholder:font-bold placeholder:tracking-normal"
-                      placeholder="••••••••"
-                    />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900 leading-tight">
+                      เข้าสู่ระบบด้วย Provider ID
+                    </h3>
+                    <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mt-0.5">
+                      <Building2 className="w-3 h-3" /> {HOSPITAL_NAME} [{HOSPITAL_CODE}]
+                    </p>
                   </div>
                 </div>
               </div>
 
-              <div className="pt-4">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full relative overflow-hidden bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white py-5 rounded-2xl font-black text-base shadow-2xl shadow-emerald-900/20 hover:shadow-emerald-900/30 hover:-translate-y-1 active:scale-95 transition-all flex items-center justify-center gap-3 disabled:opacity-50 disabled:pointer-events-none group"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-6 h-6 animate-spin" />
-                      <span className="uppercase tracking-widest">Checking Auth...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-6 h-6" />
-                      <span className="uppercase tracking-[0.2em]">Sign In Account</span>
-                      <ArrowRight className="w-5 h-5 opacity-40 group-hover:translate-x-1 transition-transform" />
-                    </>
-                  )}
-                  {/* Shimmer effect */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:animate-shimmer" />
-                </button>
+              {/* Environment Selector (PRD / UAT) */}
+              <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-xl border border-emerald-100">
+                {(["prd", "uat"] as ProviderEnv[]).map((envKey) => (
+                  <button
+                    key={envKey}
+                    type="button"
+                    disabled={providerLoading}
+                    onClick={() => setProviderEnv(envKey)}
+                    className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition-all ${
+                      providerEnv === envKey
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {PROVIDER_OAUTH_CONFIG[envKey].label}
+                  </button>
+                ))}
               </div>
-            </form>
-            
-            <div className="mt-12 text-center pt-8 border-t border-slate-100 flex flex-col gap-2">
-               <div className="flex items-center justify-center gap-2">
-                  <User className="w-3 h-3 text-emerald-500" />
-                  <span className="text-[10px] font-black text-slate-300 uppercase tracking-widest">Admin Authorization Only</span>
-               </div>
-               <p className="text-[9px] font-black text-slate-300 uppercase tracking-[0.2em]">
-                 NONGHAN HOSPITAL · DIGITAL HEALTH STRATEGY · 2026
-               </p>
+
+              <button
+                type="button"
+                disabled={providerLoading}
+                onClick={handleProviderLogin}
+                className="w-full py-3.5 px-4 bg-gradient-to-r from-[#003820] via-[#004d30] to-emerald-600 hover:opacity-95 text-white rounded-xl font-extrabold text-sm shadow-lg shadow-emerald-900/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 disabled:opacity-60"
+              >
+                {providerLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>กำลังยืนยันตัวตน Provider ID...</span>
+                  </>
+                ) : (
+                  <>
+                    <BadgeCheck className="w-5 h-5 text-emerald-300" />
+                    <span>Login with Provider ID (Health ID)</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
             </div>
-            
+
+            {/* Divider */}
+            <div className="relative flex items-center justify-center">
+              <div className="border-t border-slate-200 w-full" />
+              <span className="bg-white px-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                หรือบัญชีเจ้าหน้าที่
+              </span>
+              <div className="border-t border-slate-200 w-full" />
+            </div>
+
+            {/* Standard Staff Email & Password Form */}
+            <form onSubmit={handleLogin} className="space-y-4">
+              {!isSupabaseConfigured && (
+                <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-bold text-amber-900">Database Not Configured</p>
+                    <p className="text-[11px] text-amber-700">กรุณาตรวจสอบ Environment Config</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="email" className="text-xs font-bold text-slate-700 block">
+                  อีเมลบุคลากร (Staff Email)
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    id="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 outline-none font-medium text-base sm:text-sm text-slate-900 focus:bg-white focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                    placeholder="name@nonghan.go.th"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="password" className="text-xs font-bold text-slate-700 block">
+                  รหัสผ่าน (Password)
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-11 py-3 outline-none font-medium text-base sm:text-sm text-slate-900 focus:bg-white focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                    placeholder="••••••••"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || providerLoading}
+                className="w-full bg-slate-900 hover:bg-slate-800 text-white py-3.5 rounded-xl font-extrabold text-sm shadow-md active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>กำลังตรวจสอบสิทธิ์...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>เข้าสู่ระบบด้วยอีเมล</span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="pt-4 border-t border-slate-100 text-center space-y-2">
+              <Link
+                href="/"
+                className="lg:hidden inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline"
+              >
+                <Home className="w-3.5 h-3.5" /> กลับหน้าแบบสำรวจ
+              </Link>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                {HOSPITAL_NAME} [{HOSPITAL_CODE}] · NHH IMT 2026
+              </p>
+            </div>
           </div>
         </div>
       </div>

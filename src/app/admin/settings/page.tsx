@@ -19,9 +19,9 @@ export default function SettingsPage() {
       accent: "emerald"
     },
     {
-      title: "Next.js 15 & Tailwind v4",
+      title: "Next.js 16 & Tailwind v4",
       category: "Frontend Framework",
-      description: "สถาปัตยกรรม App Router สมัยใหม่ พร้อม Engine Tailwind CSS v4 ที่ช่วยให้การเรนเดอร์ UI รวดเร็วและสวยงามที่สุด",
+      description: "สถาปัตยกรรม App Router เวอร์ชันล่าสุด พร้อมมาตรการความปลอดภัย OWASP Top 10 และ Tailwind CSS v4",
       icon: <Layout className="w-6 h-6" />,
       color: "from-emerald-600 to-teal-600",
       textColor: "text-white",
@@ -54,8 +54,8 @@ export default function SettingsPage() {
     <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-1000 pb-12 font-sans">
       
       {/* ── Page Header ─────────────────────────────────── */}
-      <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-[#003820] via-[#004d30] to-[#0f172a] shadow-2xl shadow-emerald-900/30 border border-emerald-700/20 p-10 md:p-12">
-        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.06]" />
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#003820] via-[#004d30] to-[#0f172a] shadow-xl border border-emerald-700/20 p-6 sm:p-8 md:p-12">
+        <div className="absolute inset-0 bg-grid-pattern pointer-events-none" />
         <div className="absolute -top-24 -right-24 w-96 h-96 bg-emerald-500/10 rounded-full blur-[100px] pointer-events-none" />
         
         <div className="relative z-10">
@@ -152,8 +152,8 @@ export default function SettingsPage() {
         {/* ── Sidebar Info ────────────────────────────────── */}
         <div className="space-y-8">
            {/* Admin Info Card */}
-           <div className="bg-slate-900 rounded-[2.5rem] p-10 relative overflow-hidden shadow-2xl border border-slate-800">
-              <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10" />
+           <div className="bg-slate-900 rounded-3xl p-6 sm:p-10 relative overflow-hidden shadow-xl border border-slate-800">
+              <div className="absolute inset-0 bg-grid-pattern opacity-40 pointer-events-none" />
               <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
               
               <div className="relative z-10 flex flex-col items-center text-center">

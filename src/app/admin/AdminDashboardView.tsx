@@ -137,9 +137,9 @@ export default function AdminDashboardView({ requests }: { requests: any[] }) {
     <div className="space-y-8 animate-in fade-in duration-500 font-sans pb-10">
 
       {/* ── Hero Banner ─────────────────────────────────── */}
-      <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-[#003820] via-[#004d30] to-[#0f172a] shadow-2xl shadow-emerald-900/30 border border-emerald-700/20 p-8 md:p-10">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#003820] via-[#004d30] to-[#0f172a] shadow-xl border border-emerald-700/20 p-5 sm:p-8 md:p-10">
         {/* Background texture */}
-        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.08]" />
+        <div className="absolute inset-0 bg-grid-pattern pointer-events-none" />
         {/* Glow blobs */}
         <div className="absolute -top-24 -right-24 w-96 h-96 bg-emerald-500/15 rounded-full blur-[100px] pointer-events-none" />
         <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-teal-500/10 rounded-full blur-[80px] pointer-events-none" />

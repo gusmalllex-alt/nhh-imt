@@ -5,20 +5,20 @@ import { usePathname } from "next/navigation";
 import { Home, Activity, ShieldCheck } from "lucide-react";
 
 const navItems = [
-  { href: "/", icon: Home, label: "หน้าหลัก", labelEn: "Home" },
-  { href: "/status", icon: Activity, label: "สถานะ", labelEn: "Status" },
-  { href: "/admin", icon: ShieldCheck, label: "ระบบ", labelEn: "Admin" },
+  { href: "/", icon: Home, label: "แบบสำรวจ" },
+  { href: "/status", icon: Activity, label: "ติดตามสถานะ" },
+  { href: "/admin", icon: ShieldCheck, label: "เจ้าหน้าที่" },
 ];
 
 export default function NavbarMobile() {
   const pathname = usePathname();
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-[100] md:hidden">
-      {/* Frosted-glass background */}
-      <div className="absolute inset-0 bg-white/80 backdrop-blur-2xl border-t border-slate-200/60 shadow-[0_-4px_30px_rgba(0,0,0,0.06)]" />
-
-      <div className="relative flex items-center justify-around px-2 pb-[env(safe-area-inset-bottom)] h-[68px]">
+    <nav
+      aria-label="Mobile Navigation"
+      className="fixed bottom-0 inset-x-0 z-[100] md:hidden bg-white/90 backdrop-blur-xl border-t border-slate-200/80 shadow-[0_-4px_24px_rgba(15,23,42,0.06)]"
+    >
+      <div className="flex items-center justify-around px-2 pb-[env(safe-area-inset-bottom)] h-[68px]">
         {navItems.map((item) => {
           const isActive =
             item.href === "/"
@@ -29,47 +29,21 @@ export default function NavbarMobile() {
             <Link
               key={item.href}
               href={item.href}
-              className={`
-                relative flex flex-col items-center justify-center gap-0.5 
-                w-20 py-1.5 rounded-2xl transition-all duration-300 active:scale-90
-                ${
-                  isActive
-                    ? "text-emerald-700"
-                    : "text-slate-400 hover:text-slate-600"
-                }
-              `}
+              className={`relative flex flex-col items-center justify-center gap-1 flex-1 max-w-[110px] py-1.5 rounded-2xl transition-all duration-200 active:scale-95 ${
+                isActive ? "text-emerald-700" : "text-slate-400 hover:text-slate-600"
+              }`}
             >
-              {/* Active indicator pill */}
               {isActive && (
-                <span className="absolute -top-1 w-8 h-1 bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full shadow-[0_0_12px_rgba(16,185,129,0.5)] animate-fade-up" />
+                <span className="absolute -top-0.5 w-8 h-1 bg-emerald-600 rounded-full" />
               )}
-
-              {/* Icon container */}
               <span
-                className={`
-                  flex items-center justify-center w-10 h-10 rounded-2xl transition-all duration-300
-                  ${
-                    isActive
-                      ? "bg-emerald-100/80 shadow-sm shadow-emerald-200/50 scale-110"
-                      : "bg-transparent"
-                  }
-                `}
-              >
-                <item.icon
-                  className={`w-5 h-5 transition-all duration-300 ${
-                    isActive ? "stroke-[2.5px]" : "stroke-[1.8px]"
-                  }`}
-                />
-              </span>
-
-              {/* Label */}
-              <span
-                className={`text-[10px] font-black leading-none tracking-wide transition-all duration-300 ${
-                  isActive ? "opacity-100" : "opacity-60"
+                className={`flex items-center justify-center w-10 h-8 rounded-xl transition-all ${
+                  isActive ? "bg-emerald-100/90 text-emerald-700" : "bg-transparent"
                 }`}
               >
-                {item.label}
+                <item.icon className={`w-5 h-5 ${isActive ? "stroke-[2.4px]" : "stroke-[1.8px]"}`} />
               </span>
+              <span className="text-[11px] font-extrabold leading-none">{item.label}</span>
             </Link>
           );
         })}
