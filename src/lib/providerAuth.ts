@@ -130,7 +130,7 @@ export async function exchangeCodeWithBackend(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const timeout = setTimeout(() => controller.abort(), 30000);
 
   try {
     const headers: Record<string, string> = {
@@ -167,6 +167,12 @@ export async function exchangeCodeWithBackend(
 
     return { success: true, profile };
   } catch (err: unknown) {
+    if (err instanceof Error && err.name === "AbortError") {
+      return {
+        success: false,
+        message: "การเชื่อมต่อกับ Provider ID ใช้เวลานานเกินไป (Timeout 30s) กรุณาลองใหม่อีกครั้ง",
+      };
+    }
     const msg = err instanceof Error ? err.message : "เชื่อมต่อเซิร์ฟเวอร์ยืนยันตัวตนไม่สำเร็จ";
     return { success: false, message: msg };
   } finally {
