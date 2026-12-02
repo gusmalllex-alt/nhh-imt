@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import { clearProviderSession, getProviderSession } from "@/lib/providerAuth";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   LayoutDashboard,
@@ -28,17 +27,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     const checkUser = async () => {
-      const providerSession = getProviderSession();
-      if (providerSession) {
-        setUser({
-          id: providerSession.provider_id,
-          email: `${providerSession.name_th} (${providerSession.hcode})`,
-          isProvider: true,
-        });
-        setLoading(false);
-        return;
-      }
-
       if (!isSupabaseConfigured || !supabase) {
         router.push("/login");
         return;
@@ -58,9 +46,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event: any, session: any) => {
-      if (!session && !getProviderSession()) {
+      if (!session) {
         router.push("/login");
-      } else if (session) {
+      } else {
         setUser(session.user);
       }
     });
@@ -69,7 +57,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [router]);
 
   const handleLogout = async () => {
-    clearProviderSession();
     if (supabase) {
       await supabase.auth.signOut();
     }
