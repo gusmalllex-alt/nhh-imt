@@ -139,6 +139,7 @@ export async function exchangeCodeWithBackend(
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (anonKey) {
       headers["Authorization"] = `Bearer ${anonKey}`;
+      headers["apikey"] = anonKey;
     }
 
     const res = await fetch(endpoint, {
