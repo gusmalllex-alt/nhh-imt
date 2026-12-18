@@ -6,7 +6,7 @@ import { isValidEmail, requireAdminUser, sanitizeText } from "@/lib/security";
 import { 
   Users, Search, Plus, 
   Loader2, UserPlus, X, Pencil, Trash2, Settings, MoreVertical as Dots,
-  Shield, AlertCircle, CheckCircle2, Mail
+  Shield, AlertCircle, CheckCircle2, Mail, KeyRound, Eye, EyeOff
 } from "lucide-react";
 
 export default function UserManagement() {
@@ -34,6 +34,12 @@ export default function UserManagement() {
     role: "",
     status: ""
   });
+  const [showPasswordEditor, setShowPasswordEditor] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordUpdating, setPasswordUpdating] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const fetchProfiles = async () => {
     setLoading(true);
@@ -159,8 +165,72 @@ export default function UserManagement() {
       role: user.role || "Staff",
       status: user.status || "Active"
     });
+    setShowPasswordEditor(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowNewPassword(false);
+    setPasswordFeedback(null);
     setIsEditModalOpen(true);
     setOpenMenuId(null);
+  };
+
+  const handleChangePassword = async () => {
+    if (!editingUser) return;
+    setPasswordFeedback(null);
+
+    const { user: adminUser, error: authErr } = await requireAdminUser();
+    if (!adminUser) {
+      setPasswordFeedback({ type: "error", text: authErr || "ไม่มีสิทธิ์เข้าถึง" });
+      return;
+    }
+
+    if (
+      newPassword.length < 8 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[a-z]/.test(newPassword) ||
+      !/[0-9]/.test(newPassword)
+    ) {
+      setPasswordFeedback({
+        type: "error",
+        text: "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร ประกอบด้วยตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข",
+      });
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setPasswordFeedback({ type: "error", text: "รหัสผ่านใหม่และยืนยันรหัสผ่านไม่ตรงกัน" });
+      return;
+    }
+
+    setPasswordUpdating(true);
+    try {
+      if (adminUser.id === editingUser.id) {
+        const { error: selfErr } = await supabase.auth.updateUser({ password: newPassword });
+        if (selfErr) throw selfErr;
+      } else {
+        const { data: fnData, error: fnErr } = await supabase.functions.invoke("admin-reset-password", {
+          body: { userId: editingUser.id, newPassword },
+        });
+        if (fnErr || fnData?.error) {
+          throw new Error(
+            fnData?.error ||
+              fnErr?.message ||
+              "ไม่สามารถเปลี่ยนรหัสผ่านผู้ใช้ท่านอื่นได้ (กรุณา deploy Edge Function: admin-reset-password หรือใช้ปุ่มส่งอีเมลรีเซ็ตรหัสผ่าน)"
+          );
+        }
+      }
+
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordFeedback({ type: "success", text: "อัปเดตรหัสผ่านใหม่สำเร็จ!" });
+    } catch (err: any) {
+      setPasswordFeedback({
+        type: "error",
+        text: err?.message || "เกิดข้อผิดพลาดในการเปลี่ยนรหัสผ่าน",
+      });
+    } finally {
+      setPasswordUpdating(false);
+    }
   };
 
   const handleUpdateUser = async (e: React.FormEvent) => {
@@ -515,6 +585,89 @@ export default function UserManagement() {
                  </div>
 
                  <div className="pt-8 border-t border-slate-100 flex flex-col gap-4">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPasswordEditor((prev) => !prev);
+                        setPasswordFeedback(null);
+                      }}
+                      disabled={submitting || passwordUpdating}
+                      className={`w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl border-2 font-black text-[11px] uppercase tracking-widest transition-all shadow-sm active:scale-95 disabled:opacity-50 ${
+                        showPasswordEditor
+                          ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                          : "bg-white border-slate-100 text-slate-600 hover:bg-slate-50 hover:border-slate-200"
+                      }`}
+                    >
+                       <KeyRound className="w-5 h-5 text-amber-500" />
+                       แก้ไขรหัสผ่าน (Change Password)
+                    </button>
+
+                    {showPasswordEditor && (
+                      <div className="rounded-2xl border-2 border-amber-100 bg-amber-50/40 p-5 space-y-3.5">
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] font-black text-slate-500 uppercase tracking-[0.15em] ml-1">
+                            รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร: A-Z, a-z, 0-9)
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showNewPassword ? "text" : "password"}
+                              value={newPassword}
+                              onChange={(e) => setNewPassword(e.target.value)}
+                              placeholder="กรอกรหัสผ่านใหม่"
+                              className="w-full bg-white border-2 border-slate-100 rounded-xl px-4 py-3 pr-11 outline-none font-bold text-slate-900 text-sm focus:border-amber-400 transition-all"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowNewPassword((prev) => !prev)}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                              aria-label="แสดงหรือซ่อนรหัสผ่าน"
+                            >
+                              {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] font-black text-slate-500 uppercase tracking-[0.15em] ml-1">
+                            ยืนยันรหัสผ่านใหม่ (Confirm Password)
+                          </label>
+                          <input
+                            type={showNewPassword ? "text" : "password"}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+                            className="w-full bg-white border-2 border-slate-100 rounded-xl px-4 py-3 outline-none font-bold text-slate-900 text-sm focus:border-amber-400 transition-all"
+                          />
+                        </div>
+
+                        {passwordFeedback && (
+                          <div
+                            className={`rounded-xl px-3.5 py-2.5 text-xs font-bold ${
+                              passwordFeedback.type === "success"
+                                ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                : "bg-rose-100 text-rose-800 border border-rose-200"
+                            }`}
+                          >
+                            {passwordFeedback.text}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={handleChangePassword}
+                          disabled={passwordUpdating}
+                          className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs uppercase tracking-widest py-3 transition-all shadow-sm active:scale-95 disabled:opacity-50"
+                        >
+                          {passwordUpdating ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <KeyRound className="w-4 h-4" />
+                          )}
+                          <span>บันทึกรหัสผ่านใหม่</span>
+                        </button>
+                      </div>
+                    )}
+
                     <button 
                       type="button"
                       onClick={async () => {
