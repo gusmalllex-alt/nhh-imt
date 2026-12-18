@@ -204,7 +204,10 @@ export default function UserManagement() {
 
     setPasswordUpdating(true);
     try {
-      if (adminUser.id === editingUser.id) {
+      const { data: sbAuth } = await supabase.auth.getUser();
+      const sbUser = sbAuth?.user;
+
+      if (sbUser && (sbUser.id === editingUser.id || (editingUser.email && sbUser.email === editingUser.email))) {
         const { error: selfErr } = await supabase.auth.updateUser({ password: newPassword });
         if (selfErr) throw selfErr;
       } else {
@@ -212,11 +215,13 @@ export default function UserManagement() {
           body: { userId: editingUser.id, newPassword },
         });
         if (fnErr || fnData?.error) {
-          throw new Error(
-            fnData?.error ||
-              fnErr?.message ||
-              "ไม่สามารถเปลี่ยนรหัสผ่านผู้ใช้ท่านอื่นได้ (กรุณา deploy Edge Function: admin-reset-password หรือใช้ปุ่มส่งอีเมลรีเซ็ตรหัสผ่าน)"
-          );
+          const rawMsg = fnData?.error || fnErr?.message || "";
+          if (rawMsg.includes("Failed to send a request to the Edge Function") || rawMsg.includes("FunctionsFetchError")) {
+            throw new Error(
+              "ยังไม่ได้ Deploy ฟังก์ชัน admin-reset-password บน Supabase กรุณา Deploy Edge Function บน Supabase Dashboard ก่อน หรือใช้ปุ่ม 'ส่งอีเมลรีเซ็ตรหัสผ่าน' ด้านล่างแทน"
+            );
+          }
+          throw new Error(rawMsg || "ไม่สามารถเปลี่ยนรหัสผ่านได้");
         }
       }
 
