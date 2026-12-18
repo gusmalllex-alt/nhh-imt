@@ -672,30 +672,6 @@ export default function UserManagement() {
                         </button>
                       </div>
                     )}
-
-                    <button 
-                      type="button"
-                      onClick={async () => {
-                         if (!editingUser.email) return;
-                         setSubmitting(true);
-                         try {
-                            const { error } = await supabase.auth.resetPasswordForEmail(editingUser.email, {
-                              redirectTo: window.location.origin + '/login'
-                            });
-                            if (error) throw error;
-                            alert("ส่งอีเมลรีเซ็ตรหัสผ่านสำเร็จ!");
-                         } catch (err: any) {
-                            console.error("Reset error:", err);
-                         } finally {
-                            setSubmitting(false);
-                         }
-                      }}
-                      disabled={submitting}
-                      className="w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl bg-white border-2 border-slate-100 text-slate-500 font-black text-[11px] uppercase tracking-widest hover:bg-slate-50 hover:border-slate-200 transition-all shadow-sm active:scale-95 disabled:opacity-50"
-                    >
-                       <Mail className="w-5 h-5 text-emerald-500" />
-                       ส่งอีเมลรีเซ็ตรหัสผ่าน (Password Recovery)
-                    </button>
                     
                     <button 
                       type="submit"
